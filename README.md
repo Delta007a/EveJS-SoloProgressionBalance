@@ -1,4 +1,4 @@
-# SoloProgressionBalance 0.4.11
+# SoloProgressionBalance 0.4.12
 
 Adds verified EveJS 261126.2 support. Fitting simulation checks the client build and native login builder. Docked hold display also checks the server's inventory capacity call chain.
 
@@ -20,7 +20,7 @@ The maintainer confirmed the four updated mods work together in-game on EveJS 26
 
 ## Install and update
 
-Download `EveJS-SoloProgressionBalance-0.4.11.zip` from [Releases](https://github.com/Delta007a/EveJS-SoloProgressionBalance/releases/latest). Open Launcher **Mods > Add ZIP** and enable the mod, or use **Mods > Check mod updates** for an existing installation. Fresh ZIP installs start disabled. Restart Game and reconnect after enabling, disabling or changing settings.
+Download `EveJS-SoloProgressionBalance-0.4.12.zip` from [Releases](https://github.com/Delta007a/EveJS-SoloProgressionBalance/releases/latest). Open Launcher **Mods > Add ZIP** and enable the mod, or use **Mods > Check mod updates** for an existing installation. Fresh ZIP installs start disabled. Restart Game and reconnect after enabling, disabling or changing settings.
 
 Launcher updates preserve `settings.json`. If you use a legacy `.env`, back it up before updating and copy any overrides you still rely on into Launcher **Configure** or `settings.json`. The v0.4.6 update contract only carries forward `settings.json`. The row order in the defaults table matches the four multiplier variables in `.env.example`.
 

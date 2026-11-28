@@ -5,12 +5,13 @@ const Module = require("node:module");
 const path = require("node:path");
 const { isMainThread } = require("node:worker_threads");
 
-const MOD_VERSION = "0.4.11";
+const MOD_VERSION = "0.4.12";
 const MOD_DIR = __dirname;
 const RUNTIME_ROOT = path.resolve(MOD_DIR, "../..");
 const LOG_PREFIX = "[soloProgressionBalance]";
 const INSTALL_FLAG = "__soloProgressionBalanceLoaderInstalled";
 const API_SYMBOL = "evejs.soloProgressionBalance";
+const LOAD_RESOLVED = Symbol.for("evejs.mods.loadResolvedFilename.v1");
 
 const OVERLAY_TARGETS = Object.freeze({
   miningDogma: "server/src/services/mining/miningDogma.js",
@@ -81,8 +82,7 @@ function findPrecachedTargets(targetMap, options = {}) {
     .map((target) => cachedByCanonical.get(target.canonical));
 }
 
-// Resolution still uses Node's parent-aware resolver on every call. Only
-// successful filesystem identities are memoized; failed probes remain retryable.
+// Only successful filesystem identities are memoized; failed probes remain retryable.
 // Do not reject by basename: symlinks/packages can alias an exact owned target.
 function createCanonicalCache(canonicalize, options = {}) {
   const identities = new Map();
@@ -117,6 +117,9 @@ function installModuleHook(api, runtimeRoot, verbose, options = {}) {
 
   const canonicalizeResolved = createCanonicalCache(canonicalize, options);
   const previousLoad = Module._load;
+  const previousResolved = previousLoad[LOAD_RESOLVED];
+  // An adjacent participating hook can use the same resolved filename.
+  const reuseResolution = previousResolved?.owner === previousLoad;
   const transformed = new Set();
   const transforming = new Set();
   const overlaid = new Set();
@@ -130,18 +133,20 @@ function installModuleHook(api, runtimeRoot, verbose, options = {}) {
       return overlays.installDroneDogma(result, api);
     }
     if (target.key === "fittingSnapshotBuilder") {
-      return overlays.installFittingSnapshotBuilder(result, runtimeRoot);
+      const liveFitting = require(path.join(runtimeRoot, "server/src/services/fitting/liveFittingState"));
+      return overlays.installFittingSnapshotBuilder(result, runtimeRoot, { liveFitting });
     }
     return overlays.installDogmaService(result, api, runtimeRoot);
   }
 
-  function hookedLoad(request, parent, isMain) {
-    if (Module.isBuiltin(request)) return previousLoad.apply(this, arguments);
-    const filename = resolveFilename(request, parent, isMain);
-    if (!filename) return previousLoad.apply(this, arguments);
+  function forwardLoad(filename, args) {
+    return reuseResolution ? previousResolved.load.call(this, filename, args) : previousLoad.apply(this, args);
+  }
+
+  function loadResolved(filename, args) {
     const canonical = canonicalizeResolved(filename);
     const target = canonicalTargets.get(canonical);
-    if (!target) return previousLoad.apply(this, arguments);
+    if (!target) return forwardLoad.call(this, filename, args);
 
     if (loadedTargets.has(canonical)) {
       return loadedTargets.get(canonical);
@@ -158,7 +163,7 @@ function installModuleHook(api, runtimeRoot, verbose, options = {}) {
       }
       transforming.add(canonical);
       try {
-        const loaded = transforms.loadTransformed(target.filename, parent);
+        const loaded = transforms.loadTransformed(target.filename, args[1]);
         if (!loaded.ok) {
           throw new Error(`source transform failed for ${target.filename}: ${loaded.reason}`);
         }
@@ -175,7 +180,7 @@ function installModuleHook(api, runtimeRoot, verbose, options = {}) {
       }
     }
 
-    const result = previousLoad.apply(this, arguments);
+    const result = forwardLoad.call(this, filename, args);
     const installed = installOverlay(target, result);
     if (!installed) {
       throw new Error(`required overlay was not installed: ${target.filename}`);
@@ -186,6 +191,15 @@ function installModuleHook(api, runtimeRoot, verbose, options = {}) {
     return result;
   }
 
+  function hookedLoad(request, parent, isMain) {
+    if (Module.isBuiltin(request)) return previousLoad.apply(this, arguments);
+    const filename = resolveFilename(request, parent, isMain);
+    return typeof filename === "string" && filename
+      ? loadResolved.call(this, filename, arguments)
+      : previousLoad.apply(this, arguments);
+  }
+
+  Object.defineProperty(hookedLoad, LOAD_RESOLVED, { value: { owner: hookedLoad, load: loadResolved } });
   Module._load = hookedLoad;
   return {
     canonicalTargets,
